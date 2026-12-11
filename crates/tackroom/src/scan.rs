@@ -105,6 +105,14 @@ pub(crate) fn read_versions<'a>(
 
 // a harness can block on an update check or a login prompt, hence null stdin and a deadline
 pub(crate) fn spawn(command: &mut Command) -> Option<Child> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
