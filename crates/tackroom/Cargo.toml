@@ -1,6 +1,6 @@
 [package]
 name = "tackroom"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Find, install and launch coding agent harnesses as ACP agents"
 license = "MIT"
