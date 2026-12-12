@@ -1,11 +1,13 @@
 mod catalog;
+mod claude;
 mod codex;
+mod gemini;
 mod goose;
 mod opencode;
 
 use std::path::PathBuf;
 
-use crate::{Detected, Install, Package, Route, Usage};
+use crate::{Account, Detected, Install, Package, Route, Usage};
 
 pub use catalog::HARNESSES;
 
@@ -22,6 +24,7 @@ pub struct Harness {
     pub(crate) xdg_state: bool,
     pub(crate) state_dir: Option<fn(&Install) -> Option<PathBuf>>,
     pub(crate) usage: Option<fn(&Detected) -> Option<Usage>>,
+    pub(crate) account: Option<fn(&Detected) -> Option<Account>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +95,7 @@ impl Harness {
             xdg_state: false,
             state_dir: None,
             usage: None,
+            account: None,
         }
     }
 
@@ -162,6 +166,13 @@ impl Harness {
     pub const fn usage(self, read: fn(&Detected) -> Option<Usage>) -> Self {
         Harness {
             usage: Some(read),
+            ..self
+        }
+    }
+
+    pub const fn account(self, read: fn(&Detected) -> Option<Account>) -> Self {
+        Harness {
+            account: Some(read),
             ..self
         }
     }

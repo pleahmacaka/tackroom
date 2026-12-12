@@ -2018,6 +2018,7 @@ dependencies = [
 name = "tackroom"
 version = "0.1.1"
 dependencies = [
+ "base64 0.23.1",
  "bzip2",
  "dirs",
  "dunce",

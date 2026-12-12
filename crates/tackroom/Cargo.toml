@@ -11,6 +11,7 @@ categories = ["development-tools"]
 autotests = false
 
 [dependencies]
+base64 = "0.23.1"
 bzip2 = "0.6.1"
 dirs = "7.0.0"
 dunce = "1.0.5"

@@ -1,4 +1,4 @@
-use super::{Harness, Login, codex, goose, opencode};
+use super::{Harness, Login, claude, codex, gemini, goose, opencode};
 use crate::Api::{Anthropic, Gemini, OpenAi, OpenAiResponses};
 use crate::{Endpoint, Install, Route};
 
@@ -20,6 +20,8 @@ pub static HARNESSES: &[Harness] = &[
         )
         .state_home(".claude")
         .login(CLAUDE_LOGIN)
+        .account(claude::account)
+        .usage(claude::usage)
         .routes(&[Route::new(Anthropic, claude_code)])
         .state_var("CLAUDE_CONFIG_DIR"),
     Harness::npm("codex", &["codex"], "@openai/codex")
@@ -27,6 +29,7 @@ pub static HARNESSES: &[Harness] = &[
         .state_home(".codex")
         .login(Login::File("auth.json"))
         .usage(codex::usage)
+        .account(codex::account)
         .routes(&[Route::new(OpenAiResponses, codex::endpoint)])
         .state_var("CODEX_HOME"),
     Harness::npm("pi", &["pi"], "@earendil-works/pi-coding-agent")
@@ -89,6 +92,7 @@ pub static HARNESSES: &[Harness] = &[
     Harness::npm("gemini", &["gemini"], "@google/gemini-cli")
         .acp(&["--acp"])
         .state_home(".gemini")
+        .account(gemini::account)
         .routes(&[Route::new(Gemini, |e, i| {
             i.set("GOOGLE_GEMINI_BASE_URL", &e.base_url);
             i.set("GEMINI_API_KEY", &e.api_key);

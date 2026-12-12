@@ -1,10 +1,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 
 use crate::usage::{now, parse_timestamp};
-use crate::{Detected, Endpoint, Install, Usage, UsageWindow, WindowKind};
+use crate::{Account, Detected, Endpoint, Install, Usage, UsageWindow, WindowKind};
 
 const API_KEY_VAR: &str = "TACKROOM_CODEX_API_KEY";
 
@@ -23,6 +25,30 @@ pub(super) fn endpoint(endpoint: &Endpoint, install: &mut Install) {
     }
 
     install.set(API_KEY_VAR, &endpoint.api_key);
+}
+
+pub(super) fn account(detected: &Detected) -> Option<Account> {
+    let path = detected.state_dir.as_ref()?.join("auth.json");
+    let auth: Value = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+    let token = auth["tokens"]["id_token"].as_str()?;
+    let payload = URL_SAFE_NO_PAD
+        .decode(token.split('.').nth(1)?.trim_end_matches('='))
+        .ok()?;
+    let claims: Value = serde_json::from_slice(&payload).ok()?;
+    let plan = claims["https://api.openai.com/auth"]["chatgpt_plan_type"]
+        .as_str()
+        .map(capitalized);
+
+    Account::of(claims["email"].as_str(), plan.as_deref())
+}
+
+fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 pub(super) fn usage(detected: &Detected) -> Option<Usage> {

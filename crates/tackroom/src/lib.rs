@@ -1,3 +1,4 @@
+mod account;
 mod binary;
 mod endpoint;
 mod harnesses;
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
+pub use account::Account;
 pub use endpoint::{Api, Endpoint, Route, Unsupported};
 pub use harnesses::{Acp, HARNESSES, Harness, Login, harness};
 pub use install::{InstallError, Package, install, open, uninstall};
@@ -137,6 +139,10 @@ impl Detected {
 
     pub fn usage(&self) -> Option<Usage> {
         self.install.harness.usage.and_then(|read| read(self))
+    }
+
+    pub fn account(&self) -> Option<Account> {
+        self.install.harness.account.and_then(|read| read(self))
     }
 }
 

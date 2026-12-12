@@ -352,6 +352,12 @@ fn run_usage(only: Option<&'static Harness>, portable: Option<PathBuf>) -> Resul
             continue;
         }
 
+        if let Some(account) = d.account() {
+            let email = account.email.as_deref().unwrap_or("-");
+            let plan = account.plan.as_deref().unwrap_or("-");
+            println!("{id:<12} {:<16} {email}  {plan}", "account");
+        }
+
         match d.usage() {
             Some(usage) => print_usage(id, &usage),
             None if only.is_some() => println!("{id:<12} usage unavailable"),
