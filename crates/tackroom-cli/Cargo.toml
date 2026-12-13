@@ -14,7 +14,7 @@ anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 jiff = "1.1.0"
 ratatui = "0.30.2"
-tackroom = { version = "0.1.0", path = "../tackroom" }
+tackroom = { version = "0.1.3", path = "../tackroom" }
 
 [[bin]]
 name = "tackroom"
