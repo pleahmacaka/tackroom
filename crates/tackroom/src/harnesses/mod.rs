@@ -7,7 +7,7 @@ mod opencode;
 
 use std::path::PathBuf;
 
-use crate::{Account, Detected, Install, Package, Route, Usage};
+use crate::{Account, ConfigFormat, Detected, Install, Package, Route, Usage};
 
 pub use catalog::HARNESSES;
 
@@ -25,6 +25,8 @@ pub struct Harness {
     pub(crate) state_dir: Option<fn(&Install) -> Option<PathBuf>>,
     pub(crate) usage: Option<fn(&Detected) -> Option<Usage>>,
     pub(crate) account: Option<fn(&Detected) -> Option<Account>>,
+    pub(crate) config: &'static [(&'static str, ConfigFormat)],
+    pub(crate) config_dir: Option<fn(&Install) -> Option<PathBuf>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +98,8 @@ impl Harness {
             state_dir: None,
             usage: None,
             account: None,
+            config: &[],
+            config_dir: None,
         }
     }
 
@@ -173,6 +177,20 @@ impl Harness {
     pub const fn account(self, read: fn(&Detected) -> Option<Account>) -> Self {
         Harness {
             account: Some(read),
+            ..self
+        }
+    }
+
+    pub const fn config(self, files: &'static [(&'static str, ConfigFormat)]) -> Self {
+        Harness {
+            config: files,
+            ..self
+        }
+    }
+
+    pub const fn config_dir(self, find: fn(&Install) -> Option<PathBuf>) -> Self {
+        Harness {
+            config_dir: Some(find),
             ..self
         }
     }

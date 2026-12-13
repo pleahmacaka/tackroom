@@ -1,5 +1,6 @@
 mod account;
 mod binary;
+mod config;
 mod endpoint;
 mod harnesses;
 mod install;
@@ -13,6 +14,7 @@ use std::process::Command;
 use std::{env, fs};
 
 pub use account::Account;
+pub use config::{ConfigFile, ConfigFormat};
 pub use endpoint::{Api, Endpoint, Route, Unsupported};
 pub use harnesses::{Acp, HARNESSES, Harness, Login, harness};
 pub use install::{InstallError, Package, install, open, uninstall};

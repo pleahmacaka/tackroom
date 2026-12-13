@@ -1,5 +1,6 @@
 use super::{Harness, Login, claude, codex, gemini, goose, opencode};
 use crate::Api::{Anthropic, Gemini, OpenAi, OpenAiResponses};
+use crate::ConfigFormat::{Json, Jsonc, Toml};
 use crate::{Endpoint, Install, Route};
 
 // macOS keeps Claude Code credentials in the Keychain, not in this file
@@ -19,6 +20,7 @@ pub static HARNESSES: &[Harness] = &[
             Some("CLAUDE_CODE_EXECUTABLE"),
         )
         .state_home(".claude")
+        .config(&[("settings.json", Json)])
         .login(CLAUDE_LOGIN)
         .account(claude::account)
         .usage(claude::usage)
@@ -27,6 +29,7 @@ pub static HARNESSES: &[Harness] = &[
     Harness::npm("codex", &["codex"], "@openai/codex")
         .adapter("codex-acp", "codex-acp", Some("CODEX_PATH"))
         .state_home(".codex")
+        .config(&[("config.toml", Toml)])
         .login(Login::File("auth.json"))
         .usage(codex::usage)
         .account(codex::account)
@@ -35,11 +38,14 @@ pub static HARNESSES: &[Harness] = &[
     Harness::npm("pi", &["pi"], "@earendil-works/pi-coding-agent")
         .adapter("pi-acp", "pi-acp", Some("PI_ACP_PI_COMMAND"))
         .state_home(".pi/agent")
+        .config(&[("settings.json", Json)])
         .login(Login::File("auth.json"))
         .state_var("PI_CODING_AGENT_DIR"),
     Harness::npm("opencode", &["opencode"], "@opencode/cli")
         .acp(&["acp"])
         .state_dir(opencode::state_dir)
+        .config_dir(opencode::config_dir)
+        .config(&[("opencode.json", Jsonc), ("opencode.jsonc", Jsonc)])
         .xdg_state()
         .login(Login::File("auth.json"))
         .usage(opencode::usage)
@@ -92,6 +98,7 @@ pub static HARNESSES: &[Harness] = &[
     Harness::npm("gemini", &["gemini"], "@google/gemini-cli")
         .acp(&["--acp"])
         .state_home(".gemini")
+        .config(&[("settings.json", Json)])
         .account(gemini::account)
         .routes(&[Route::new(Gemini, |e, i| {
             i.set("GOOGLE_GEMINI_BASE_URL", &e.base_url);
@@ -101,6 +108,7 @@ pub static HARNESSES: &[Harness] = &[
     Harness::npm("copilot", &["copilot"], "@github/copilot")
         .acp(&["--acp"])
         .state_home(".copilot")
+        .config(&[("settings.json", Jsonc)])
         .routes(&[
             Route::new(OpenAi, |e, i| copilot(e, i, "openai", Some("completions"))),
             Route::new(OpenAiResponses, |e, i| {
@@ -110,13 +118,15 @@ pub static HARNESSES: &[Harness] = &[
         ]),
     Harness::registry("cursor", &["cursor-agent"], "cursor")
         .acp(&["acp"])
-        .state_home(".cursor"),
+        .state_home(".cursor")
+        .config(&[("cli-config.json", Json)]),
     Harness::manifest("antigravity", &["agy"], ANTIGRAVITY, "antigravity")
         .acp(&["acp"])
         .state_home(".gemini/antigravity-cli"),
     Harness::npm("qwen", &["qwen"], "@qwen-code/qwen-code")
         .acp(&["--acp"])
         .state_home(".qwen")
+        .config(&[("settings.json", Json)])
         .routes(&[
             Route::new(OpenAi, |e, i| qwen(e, i, "openai", "OPENAI")),
             Route::new(OpenAiResponses, |e, i| {
@@ -134,7 +144,8 @@ pub static HARNESSES: &[Harness] = &[
         ]),
     Harness::npm("droid", &["droid"], "droid")
         .acp(&["exec", "--output-format", "acp-daemon"])
-        .state_home(".factory"),
+        .state_home(".factory")
+        .config(&[("settings.json", Json)]),
     Harness::npm("auggie", &["auggie"], "@augmentcode/auggie")
         .acp(&["--acp"])
         .state_home(".augment"),
@@ -258,7 +269,8 @@ pub static HARNESSES: &[Harness] = &[
     Harness::npm("amp", &["amp"], "@sourcegraph/amp").adapter("amp-acp", "amp-acp", None),
     Harness::uv("vibe", &["vibe"], "mistral-vibe")
         .adapter("vibe-acp", "mistral-vibe", None)
-        .state_home(".vibe"),
+        .state_home(".vibe")
+        .config(&[("config.toml", Toml)]),
     Harness::npm("letta", &["letta"], "@letta-ai/letta-code").adapter(
         "letta-acp",
         "letta-acp",

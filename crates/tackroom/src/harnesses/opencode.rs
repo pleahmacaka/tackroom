@@ -38,6 +38,14 @@ pub(super) fn state_dir(install: &Install) -> Option<PathBuf> {
     Some(data.join("opencode"))
 }
 
+pub(super) fn config_dir(install: &Install) -> Option<PathBuf> {
+    let config = install
+        .var("XDG_CONFIG_HOME")
+        .or_else(|| home_join(".config"))?;
+
+    Some(config.join("opencode"))
+}
+
 pub(super) fn usage(detected: &Detected) -> Option<Usage> {
     let mut command = detected.install.command();
     let child = spawn(command.args(["stats", "--json", "--days", "30"]))?;
