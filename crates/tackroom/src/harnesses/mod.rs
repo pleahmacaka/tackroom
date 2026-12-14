@@ -18,6 +18,7 @@ pub struct Harness {
     pub package: Package,
     pub acp: Acp,
     pub(crate) state_var: Option<&'static str>,
+    pub(crate) home_var: Option<&'static str>,
     pub(crate) routes: &'static [Route],
     pub(crate) state_home: &'static str,
     pub(crate) login: Login,
@@ -27,6 +28,7 @@ pub struct Harness {
     pub(crate) account: Option<fn(&Detected) -> Option<Account>>,
     pub(crate) config: &'static [(&'static str, ConfigFormat)],
     pub(crate) config_dir: Option<fn(&Install) -> Option<PathBuf>>,
+    pub(crate) skills: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +93,7 @@ impl Harness {
             package,
             acp: Acp::None,
             state_var: None,
+            home_var: None,
             routes: &[],
             state_home: "",
             login: Login::Unknown,
@@ -100,6 +103,14 @@ impl Harness {
             account: None,
             config: &[],
             config_dir: None,
+            skills: None,
+        }
+    }
+
+    pub const fn skills(self, root: &'static str) -> Self {
+        Harness {
+            skills: Some(root),
+            ..self
         }
     }
 
@@ -137,6 +148,13 @@ impl Harness {
     pub const fn state_var(self, var: &'static str) -> Self {
         Harness {
             state_var: Some(var),
+            ..self
+        }
+    }
+
+    pub const fn home_var(self, var: &'static str) -> Self {
+        Harness {
+            home_var: Some(var),
             ..self
         }
     }
@@ -198,7 +216,7 @@ impl Harness {
 
 impl Harness {
     pub fn portable(&self) -> bool {
-        self.state_var.is_some() || self.xdg_state
+        self.state_var.is_some() || self.home_var.is_some() || self.xdg_state
     }
 }
 

@@ -1,3 +1,7 @@
+use std::time::Duration;
+
+const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Usage {
     pub windows: Vec<UsageWindow>,
@@ -35,6 +39,30 @@ pub struct Cost {
     pub usd: f64,
     pub tokens: u64,
     pub since: i64,
+}
+
+impl Usage {
+    pub(crate) fn polled(windows: Vec<UsageWindow>) -> Option<Usage> {
+        (!windows.is_empty()).then(|| Usage {
+            windows,
+            cost: None,
+            fetched_at: now(),
+        })
+    }
+}
+
+pub(crate) fn fetch(url: &str, token: &str, header: (&str, &str)) -> Option<serde_json::Value> {
+    ureq::get(url)
+        .config()
+        .timeout_global(Some(FETCH_TIMEOUT))
+        .build()
+        .header("Authorization", format!("Bearer {token}"))
+        .header(header.0, header.1)
+        .call()
+        .ok()?
+        .body_mut()
+        .read_json()
+        .ok()
 }
 
 pub(crate) fn now() -> i64 {

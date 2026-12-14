@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 use std::fs;
+use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -122,18 +124,27 @@ pub(crate) fn spawn(command: &mut Command) -> Option<Child> {
 }
 
 pub(crate) fn finish(mut child: Child, deadline: Instant) -> Option<Vec<u8>> {
-    while child.try_wait().ok()?.is_none() {
+    let mut stdout = child.stdout.take()?;
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = sender.send(stdout.read_to_end(&mut bytes).map(|_| bytes));
+    });
+    let status = loop {
+        if let Some(status) = child.try_wait().ok()? {
+            break status;
+        }
         if Instant::now() > deadline {
             let _ = child.kill();
             return None;
         }
 
         thread::sleep(Duration::from_millis(20));
-    }
+    };
+    let wait = deadline.saturating_duration_since(Instant::now());
+    let bytes = receiver.recv_timeout(wait).ok()?.ok()?;
 
-    let output = child.wait_with_output().ok()?;
-
-    output.status.success().then_some(output.stdout)
+    status.success().then_some(bytes)
 }
 
 fn parse_version(stdout: &[u8]) -> Option<String> {

@@ -70,7 +70,7 @@ fn portable_needs_a_movable_state_dir() {
 
     assert!(portable("codex"));
     assert!(portable("opencode"));
-    assert!(!portable("gemini"));
+    assert!(!portable("cursor"));
 }
 
 #[test]

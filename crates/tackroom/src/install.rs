@@ -158,7 +158,7 @@ fn portable(harness: &'static Harness, prefix: &Path, bin: PathBuf) -> io::Resul
     let home = prefix.join("home");
     let mut env = BTreeMap::new();
 
-    if let Some(var) = harness.state_var {
+    if let Some(var) = harness.state_var.or(harness.home_var) {
         env.insert(var.to_owned(), real_dir(&home)?);
     } else if harness.xdg_state {
         for (var, sub) in XDG_DIRS {
@@ -231,7 +231,7 @@ fn package_dir(scope: &Scope, id: &str) -> io::Result<PathBuf> {
     }
 }
 
-fn remove_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn remove_dir(dir: &Path) -> io::Result<()> {
     match fs::remove_dir_all(dir) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         result => result,

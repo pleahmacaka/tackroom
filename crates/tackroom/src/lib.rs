@@ -4,7 +4,9 @@ mod config;
 mod endpoint;
 mod harnesses;
 mod install;
+mod profile;
 mod scan;
+mod skills;
 mod usage;
 
 use std::cmp::Reverse;
@@ -18,6 +20,7 @@ pub use config::{ConfigFile, ConfigFormat};
 pub use endpoint::{Api, Endpoint, Route, Unsupported};
 pub use harnesses::{Acp, HARNESSES, Harness, Login, harness};
 pub use install::{InstallError, Package, install, open, uninstall};
+pub use profile::{Profile, ProfileError, Profiles, split};
 pub use scan::scan;
 pub use usage::{Cost, Usage, UsageWindow, WindowKind};
 
@@ -81,8 +84,14 @@ impl Install {
         }
 
         let from_var = harness.state_var.and_then(|var| self.var(var));
+        let from_home = harness
+            .home_var
+            .and_then(|var| self.var(var))
+            .map(|home| join(home, harness.state_home));
 
-        from_var.or_else(|| home_join(harness.state_home))
+        from_var
+            .or(from_home)
+            .or_else(|| home_join(harness.state_home))
     }
 
     pub fn probe(self, source: Source) -> Detected {
@@ -163,9 +172,11 @@ fn env_path(var: &str) -> Option<PathBuf> {
 }
 
 fn home_join(relative: &str) -> Option<PathBuf> {
-    let home = dirs::home_dir()?;
+    Some(join(dirs::home_dir()?, relative))
+}
 
-    Some(relative.split('/').fold(home, |path, part| path.join(part)))
+fn join(base: PathBuf, relative: &str) -> PathBuf {
+    relative.split('/').fold(base, |path, part| path.join(part))
 }
 
 fn find_adapter(bin: &str, registry_id: &str) -> Option<PathBuf> {

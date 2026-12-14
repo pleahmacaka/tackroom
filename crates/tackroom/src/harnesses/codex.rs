@@ -5,10 +5,11 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 
-use crate::usage::{now, parse_timestamp};
+use crate::usage::{fetch, now, parse_timestamp};
 use crate::{Account, Detected, Endpoint, Install, Usage, UsageWindow, WindowKind};
 
 const API_KEY_VAR: &str = "TACKROOM_CODEX_API_KEY";
+const USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 
 pub(super) fn endpoint(endpoint: &Endpoint, install: &mut Install) {
     let overrides = [
@@ -52,11 +53,55 @@ fn capitalized(word: &str) -> String {
 }
 
 pub(super) fn usage(detected: &Detected) -> Option<Usage> {
+    let state = detected.state_dir.as_ref()?;
+
+    live(state).or_else(|| recorded(state))
+}
+
+fn live(state: &Path) -> Option<Usage> {
+    let auth: Value =
+        serde_json::from_str(&fs::read_to_string(state.join("auth.json")).ok()?).ok()?;
+    let token = auth["tokens"]["access_token"].as_str()?;
+    let account = auth["tokens"]["account_id"].as_str()?;
+
+    let usage = fetch(USAGE_URL, token, ("ChatGPT-Account-Id", account))?;
+
+    let main = live_windows(&usage["rate_limit"]);
+    let scoped = usage["additional_rate_limits"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|extra| Some((extra["limit_name"].as_str()?, &extra["rate_limit"])))
+        .flat_map(|(name, limit)| {
+            live_windows(limit)
+                .into_iter()
+                .filter(|window| window.kind == WindowKind::Weekly)
+                .map(|window| UsageWindow {
+                    kind: WindowKind::WeeklyModel(name.to_owned()),
+                    ..window
+                })
+        });
+    Usage::polled(main.into_iter().chain(scoped).collect())
+}
+
+fn live_windows(limit: &Value) -> Vec<UsageWindow> {
+    ["primary_window", "secondary_window"]
+        .into_iter()
+        .filter_map(|key| {
+            let window = &limit[key];
+
+            Some(UsageWindow {
+                kind: WindowKind::from_minutes(window["limit_window_seconds"].as_u64()? / 60),
+                used_percent: window["used_percent"].as_f64()? as f32,
+                resets_at: window["reset_at"].as_i64(),
+            })
+        })
+        .collect()
+}
+
+fn recorded(state: &Path) -> Option<Usage> {
     let mut rollouts = Vec::new();
-    collect_rollouts(
-        &detected.state_dir.as_ref()?.join("sessions"),
-        &mut rollouts,
-    );
+    collect_rollouts(&state.join("sessions"), &mut rollouts);
     rollouts.sort_by(|a, b| b.file_name().cmp(&a.file_name()));
 
     rollouts.iter().find_map(|path| last_rate_limits(path))

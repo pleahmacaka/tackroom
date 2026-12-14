@@ -24,6 +24,7 @@ pub static HARNESSES: &[Harness] = &[
         .login(CLAUDE_LOGIN)
         .account(claude::account)
         .usage(claude::usage)
+        .skills(".claude/skills")
         .routes(&[Route::new(Anthropic, claude_code)])
         .state_var("CLAUDE_CONFIG_DIR"),
     Harness::npm("codex", &["codex"], "@openai/codex")
@@ -33,6 +34,7 @@ pub static HARNESSES: &[Harness] = &[
         .login(Login::File("auth.json"))
         .usage(codex::usage)
         .account(codex::account)
+        .skills(".agents/skills")
         .routes(&[Route::new(OpenAiResponses, codex::endpoint)])
         .state_var("CODEX_HOME"),
     Harness::npm("pi", &["pi"], "@earendil-works/pi-coding-agent")
@@ -100,6 +102,7 @@ pub static HARNESSES: &[Harness] = &[
         .state_home(".gemini")
         .config(&[("settings.json", Json)])
         .account(gemini::account)
+        .home_var("GEMINI_CLI_HOME")
         .routes(&[Route::new(Gemini, |e, i| {
             i.set("GOOGLE_GEMINI_BASE_URL", &e.base_url);
             i.set("GEMINI_API_KEY", &e.api_key);
@@ -122,7 +125,8 @@ pub static HARNESSES: &[Harness] = &[
         .config(&[("cli-config.json", Json)]),
     Harness::manifest("antigravity", &["agy"], ANTIGRAVITY, "antigravity")
         .acp(&["acp"])
-        .state_home(".gemini/antigravity-cli"),
+        .state_home(".gemini/antigravity-cli")
+        .skills(".agents/skills"),
     Harness::npm("qwen", &["qwen"], "@qwen-code/qwen-code")
         .acp(&["--acp"])
         .state_home(".qwen")
@@ -136,8 +140,9 @@ pub static HARNESSES: &[Harness] = &[
         ])
         .state_var("QWEN_HOME"),
     Harness::npm("kimi", &["kimi"], "@moonshot-ai/kimi-code")
+        .state_var("KIMI_CODE_HOME")
         .acp(&["acp"])
-        .state_home(".kimi")
+        .state_home(".kimi-code")
         .routes(&[
             Route::new(OpenAi, |e, i| kimi(e, i, "openai")),
             Route::new(Anthropic, |e, i| kimi(e, i, "anthropic")),
@@ -151,7 +156,8 @@ pub static HARNESSES: &[Harness] = &[
         .state_home(".augment"),
     Harness::npm("cline", &["cline"], "cline")
         .acp(&["--acp"])
-        .state_home(".cline"),
+        .state_home(".cline")
+        .state_var("CLINE_DIR"),
     Harness::npm(
         "codebuddy",
         &["codebuddy", "cbc"],
@@ -159,6 +165,7 @@ pub static HARNESSES: &[Harness] = &[
     )
     .acp(&["--acp"])
     .state_home(".codebuddy")
+    .state_var("CODEBUDDY_CONFIG_DIR")
     .routes(&[Route::new(OpenAi, |e, i| {
         i.set("CODEBUDDY_BASE_URL", &e.base_url);
         i.set("CODEBUDDY_API_KEY", &e.api_key);
@@ -167,6 +174,7 @@ pub static HARNESSES: &[Harness] = &[
     Harness::npm("grok", &["grok"], "@xai-official/grok")
         .acp(&["agent", "stdio"])
         .state_home(".grok")
+        .state_var("GROK_HOME")
         .routes(&[Route::new(OpenAi, |e, i| {
             i.set("GROK_MODELS_BASE_URL", &e.base_url);
             i.set("XAI_API_KEY", &e.api_key);
@@ -174,8 +182,10 @@ pub static HARNESSES: &[Harness] = &[
         })]),
     Harness::uv("openhands", &["openhands"], "openhands")
         .acp(&["acp"])
-        .state_home(".openhands"),
+        .state_home(".openhands")
+        .state_var("OPENHANDS_PERSISTENCE_DIR"),
     Harness::npm("kilo", &["kilo", "kilocode"], "@kilocode/cli")
+        .xdg_state()
         .acp(&["acp"])
         .routes(&[
             Route::new(OpenAi, |e, i| {
@@ -270,6 +280,7 @@ pub static HARNESSES: &[Harness] = &[
     Harness::uv("vibe", &["vibe"], "mistral-vibe")
         .adapter("vibe-acp", "mistral-vibe", None)
         .state_home(".vibe")
+        .state_var("VIBE_HOME")
         .config(&[("config.toml", Toml)]),
     Harness::npm("letta", &["letta"], "@letta-ai/letta-code").adapter(
         "letta-acp",

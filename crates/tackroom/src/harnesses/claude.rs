@@ -1,13 +1,11 @@
 use std::fs;
-use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::usage::{now, parse_timestamp};
+use crate::usage::{fetch, now, parse_timestamp};
 use crate::{Account, Detected, Usage, UsageWindow, WindowKind, home_join};
 
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
-const USAGE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) fn account(detected: &Detected) -> Option<Account> {
     let config = match detected.install.var("CLAUDE_CONFIG_DIR") {
@@ -36,19 +34,7 @@ pub(super) fn usage(detected: &Detected) -> Option<Usage> {
         return None;
     }
 
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(USAGE_TIMEOUT))
-        .build()
-        .into();
-    let limits: Value = agent
-        .get(USAGE_URL)
-        .header("Authorization", format!("Bearer {token}"))
-        .header("anthropic-beta", "oauth-2025-04-20")
-        .call()
-        .ok()?
-        .body_mut()
-        .read_json()
-        .ok()?;
+    let limits = fetch(USAGE_URL, token, ("anthropic-beta", "oauth-2025-04-20"))?;
 
     let idle = limits
         .get("five_hour")
@@ -71,11 +57,7 @@ pub(super) fn usage(detected: &Detected) -> Option<Usage> {
         });
     let windows: Vec<UsageWindow> = session.into_iter().chain(weekly).chain(scoped).collect();
 
-    (!windows.is_empty()).then(|| Usage {
-        windows,
-        cost: None,
-        fetched_at: now(),
-    })
+    Usage::polled(windows)
 }
 
 fn window(limit: &Value, kind: WindowKind) -> Option<UsageWindow> {
