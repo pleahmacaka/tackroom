@@ -2,11 +2,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
-use std::{fs, io};
+use std::{env, fs, io};
 
-use crate::binary::{self, Release};
+use crate::binary::{self, Adapter, Release};
 use crate::scan::read_versions;
-use crate::{Detected, Harness, Install, Scope, Source};
+use crate::{Acp, Detected, Harness, Install, Scope, Source};
+
+const ADAPTER_DIR: &str = "acp";
 
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -62,17 +64,27 @@ pub fn install(
     scope: Scope,
     version: Option<&str>,
 ) -> Result<Install, InstallError> {
+    let env = match &scope {
+        Scope::Portable(prefix) => isolation(harness, prefix)?,
+        Scope::Global => BTreeMap::new(),
+    };
+
     let bin = match harness.package {
         Package::Npm(package) => {
             let spec = versioned(package, "@", version);
-            run(npm(&scope)?.args(["install", "--global", &spec]), "npm")?;
+            run(
+                npm(&scope)?.envs(&env).args(["install", "--global", &spec]),
+                "npm",
+            )?;
 
             find_bin(harness, &npm_bin_dir(&scope)?)?
         }
         Package::Uv(package) => {
             let spec = versioned(package, "==", version);
             run(
-                uv(&scope)?.args(["tool", "install", "--force", &spec]),
+                uv(&scope)?
+                    .envs(&env)
+                    .args(["tool", "install", "--force", &spec]),
                 "uv",
             )?;
 
@@ -93,7 +105,15 @@ pub fn install(
     };
 
     let mut install = match &scope {
-        Scope::Portable(prefix) => portable(harness, prefix, bin)?,
+        Scope::Portable(prefix) => {
+            install_adapter(harness, prefix, &env)?;
+
+            Install {
+                scope: scope.clone(),
+                env,
+                ..Install::new(harness, bin)
+            }
+        }
         Scope::Global => Install::new(harness, bin),
     };
 
@@ -103,6 +123,13 @@ pub fn install(
 }
 
 pub fn open(harness: &'static Harness, prefix: &Path) -> Result<Detected, InstallError> {
+    let mut install = locate(harness, prefix)?;
+    read_versions([&mut install], VERSION_TIMEOUT);
+
+    Ok(install.probe(Source::Tackroom))
+}
+
+pub(crate) fn locate(harness: &'static Harness, prefix: &Path) -> Result<Install, InstallError> {
     let scope = Scope::Portable(prefix.to_path_buf());
     let bin = match harness.package {
         Package::Npm(_) => find_bin(harness, &npm_bin_dir(&scope)?)?,
@@ -114,10 +141,18 @@ pub fn open(harness: &'static Harness, prefix: &Path) -> Result<Detected, Instal
         }
     };
 
-    let mut install = portable(harness, prefix, bin)?;
-    read_versions([&mut install], VERSION_TIMEOUT);
+    Ok(Install {
+        scope,
+        env: isolation(harness, prefix)?,
+        ..Install::new(harness, bin)
+    })
+}
 
-    Ok(install.probe(Source::Tackroom))
+pub(crate) fn adapter_bin(prefix: &Path, bin: &str) -> Option<PathBuf> {
+    let dir = prefix.join(ADAPTER_DIR);
+    let dirs = env::join_paths([dir.join("bin"), dir.clone()]).ok()?;
+
+    which::which_in(bin, Some(dirs), &dir).ok()
 }
 
 pub fn uninstall(install: &Install, purge_state: bool) -> Result<(), InstallError> {
@@ -129,6 +164,10 @@ pub fn uninstall(install: &Install, purge_state: bool) -> Result<(), InstallErro
         Package::Registry(_) | Package::Manifest { .. } => {
             remove_dir(&package_dir(scope, install.harness.id)?)?
         }
+    }
+
+    if let Scope::Portable(prefix) = scope {
+        remove_dir(&prefix.join(ADAPTER_DIR))?;
     }
 
     if purge_state {
@@ -154,7 +193,7 @@ pub(crate) fn global_package_bin(harness: &Harness) -> Option<PathBuf> {
     }
 }
 
-fn portable(harness: &'static Harness, prefix: &Path, bin: PathBuf) -> io::Result<Install> {
+fn isolation(harness: &Harness, prefix: &Path) -> io::Result<BTreeMap<String, String>> {
     let home = prefix.join("home");
     let mut env = BTreeMap::new();
 
@@ -166,11 +205,33 @@ fn portable(harness: &'static Harness, prefix: &Path, bin: PathBuf) -> io::Resul
         }
     }
 
-    Ok(Install {
-        scope: Scope::Portable(prefix.to_path_buf()),
-        env,
-        ..Install::new(harness, bin)
-    })
+    Ok(env)
+}
+
+fn install_adapter(
+    harness: &Harness,
+    prefix: &Path,
+    env: &BTreeMap<String, String>,
+) -> Result<(), InstallError> {
+    let Acp::Adapter { registry, .. } = harness.acp else {
+        return Ok(());
+    };
+    let dir = prefix.join(ADAPTER_DIR);
+
+    match binary::registry_adapter(harness, registry)? {
+        Adapter::Npm(spec) => run(
+            npm(&Scope::Portable(dir))?
+                .envs(env)
+                .args(["install", "--global", &spec]),
+            "npm",
+        ),
+        Adapter::Binary(release) => {
+            remove_dir(&dir)?;
+            fs::create_dir_all(&dir)?;
+
+            binary::unpack(&release, &dir).map(drop)
+        }
+    }
 }
 
 // long form: libuv file watchers in node harnesses assert on 8.3 short names such as PLEAHM~1

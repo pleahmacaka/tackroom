@@ -50,8 +50,18 @@ esac
 fn with_fake_npm<T>(run: impl FnOnce() -> T) -> T {
     let tools = tempdir().unwrap();
     fake_npm(tools.path());
+    let registry = tools.path().join("registry.json");
+    let adapter =
+        r#"{"agents":[{"id":"pi-acp","distribution":{"npx":{"package":"pi-acp@1.0.0"}}}]}"#;
+    fs::write(&registry, adapter).unwrap();
 
-    temp_env::with_var("PATH", Some(path_with(tools.path())), run)
+    temp_env::with_vars(
+        [
+            ("PATH", Some(path_with(tools.path()))),
+            ("TACKROOM_ACP_REGISTRY", Some(registry.into_os_string())),
+        ],
+        run,
+    )
 }
 
 #[test]
@@ -73,6 +83,7 @@ fn portable_install_reopens_and_uninstall_cleans_up() {
         );
         assert!(installed.bin.starts_with(prefix.path()));
         assert!(calls().contains("install @earendil-works/pi-coding-agent@1.2.3"));
+        assert!(prefix.path().join("acp").exists());
 
         let reopened = open(pi, prefix.path()).unwrap();
 
@@ -86,6 +97,7 @@ fn portable_install_reopens_and_uninstall_cleans_up() {
 
         assert!(calls().contains("uninstall @earendil-works/pi-coding-agent"));
         assert!(!home.exists());
+        assert!(!prefix.path().join("acp").exists());
         assert!(matches!(
             open(pi, prefix.path()),
             Err(InstallError::BinMissing(_))

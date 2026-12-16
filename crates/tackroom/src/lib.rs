@@ -100,7 +100,9 @@ impl Install {
             .as_deref()
             .and_then(|dir| logged_in(self.harness.login, dir));
         let adapter = match self.harness.acp {
-            Acp::Adapter { bin, registry, .. } => find_adapter(bin, registry),
+            Acp::Adapter { bin, registry, .. } => {
+                own_adapter(&self.scope, bin).or_else(|| find_adapter(bin, registry))
+            }
             _ => None,
         };
 
@@ -177,6 +179,13 @@ fn home_join(relative: &str) -> Option<PathBuf> {
 
 fn join(base: PathBuf, relative: &str) -> PathBuf {
     relative.split('/').fold(base, |path, part| path.join(part))
+}
+
+fn own_adapter(scope: &Scope, bin: &str) -> Option<PathBuf> {
+    match scope {
+        Scope::Portable(prefix) => install::adapter_bin(prefix, bin),
+        Scope::Global => None,
+    }
 }
 
 fn find_adapter(bin: &str, registry_id: &str) -> Option<PathBuf> {

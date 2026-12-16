@@ -1,12 +1,21 @@
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, UNIX_EPOCH};
 use std::{fs, io};
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use crate::install::{remove_dir, uninstall};
-use crate::{Detected, Harness, InstallError, Scope, Source, harness, install, open};
+use crate::install::{locate, remove_dir, uninstall};
+use crate::scan::read_versions;
+use crate::{Detected, Harness, Install, InstallError, Scope, Source, harness, install};
 
 const INDEX: &str = "profiles.json";
+
+const VERSIONS: &str = "versions.json";
+
+const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
+
+static VERSIONS_LOCK: Mutex<()> = Mutex::new(());
 
 const NAME_LIMIT: usize = 32;
 
@@ -20,6 +29,8 @@ pub enum ProfileError {
     Missing(String),
     #[error("{0} keeps its settings in one fixed folder, so it cannot have profiles")]
     NotIsolated(&'static str),
+    #[error("{} is not empty. Pick an empty or new folder", .0.display())]
+    NotEmpty(PathBuf),
     #[error(transparent)]
     Install(#[from] InstallError),
     #[error("Cannot read the profile list: {0}")]
@@ -34,6 +45,7 @@ pub struct Profile {
     pub harness: &'static Harness,
     pub prefix: PathBuf,
     pub custom: bool,
+    versions: PathBuf,
 }
 
 impl Profile {
@@ -43,13 +55,84 @@ impl Profile {
 
     pub fn install(&self, version: Option<&str>) -> Result<Detected, InstallError> {
         let scope = Scope::Portable(self.prefix.clone());
+        let installed = install(self.harness, scope, version)?;
+        self.remember(&installed);
 
-        Ok(install(self.harness, scope, version)?.probe(Source::Tackroom))
+        Ok(installed.probe(Source::Tackroom))
     }
 
     pub fn detect(&self) -> Option<Detected> {
-        open(self.harness, &self.prefix).ok()
+        self.read(false)
     }
+
+    pub fn refresh(&self) -> Option<Detected> {
+        self.read(true)
+    }
+
+    fn read(&self, fresh: bool) -> Option<Detected> {
+        let mut install = locate(self.harness, &self.prefix).ok()?;
+        let cached = self.recall(&install.bin);
+
+        if fresh || cached.is_none() {
+            read_versions([&mut install], VERSION_TIMEOUT);
+            self.remember(&install);
+        }
+        install.version = install.version.or(cached);
+
+        Some(install.probe(Source::Tackroom))
+    }
+
+    fn recall(&self, bin: &Path) -> Option<String> {
+        let _held = VERSIONS_LOCK.lock().ok()?;
+        let cached = read_cache(&self.versions).remove(&key(bin))?;
+
+        if cached["stamp"] != stamp(bin)? {
+            return None;
+        }
+
+        cached["version"].as_str().map(str::to_owned)
+    }
+
+    fn remember(&self, install: &Install) {
+        let (Some(version), Some(stamp)) = (&install.version, stamp(&install.bin)) else {
+            return;
+        };
+        let Ok(_held) = VERSIONS_LOCK.lock() else {
+            return;
+        };
+        let mut cache = read_cache(&self.versions);
+        cache.retain(|bin, _| Path::new(bin).exists());
+        cache.insert(
+            key(&install.bin),
+            json!({ "stamp": stamp, "version": version }),
+        );
+
+        if let Ok(text) = serde_json::to_string_pretty(&cache) {
+            let _ = fs::write(&self.versions, text);
+        }
+    }
+}
+
+fn key(bin: &Path) -> String {
+    bin.to_string_lossy().into_owned()
+}
+
+fn stamp(bin: &Path) -> Option<Value> {
+    let meta = fs::metadata(bin).ok()?;
+    let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+
+    Some(json!([
+        modified.as_secs(),
+        modified.subsec_nanos(),
+        meta.len()
+    ]))
+}
+
+fn read_cache(path: &Path) -> Map<String, Value> {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
 }
 
 pub fn split(id: &str) -> (&str, Option<&str>) {
@@ -77,7 +160,12 @@ impl Profiles {
             return Vec::new();
         };
 
-        entries.iter().filter_map(entry).collect()
+        let versions = self.root.join(VERSIONS);
+
+        entries
+            .iter()
+            .filter_map(|value| entry(value, &versions))
+            .collect()
     }
 
     pub fn get(&self, name: &str) -> Result<Profile, ProfileError> {
@@ -110,6 +198,9 @@ impl Profiles {
         if list.iter().any(|profile| profile.name == name) {
             return Err(ProfileError::Taken(name.to_owned()));
         }
+        if let Some(dir) = prefix.as_deref().filter(|dir| occupied(dir)) {
+            return Err(ProfileError::NotEmpty(dir.to_path_buf()));
+        }
 
         let custom = prefix.is_some();
         let prefix = prefix.unwrap_or_else(|| self.root.join(name));
@@ -120,6 +211,7 @@ impl Profiles {
             harness,
             prefix,
             custom,
+            versions: self.root.join(VERSIONS),
         };
         list.push(profile.clone());
         self.save(&list)?;
@@ -171,13 +263,18 @@ impl Profiles {
     }
 }
 
-fn entry(value: &Value) -> Option<Profile> {
+fn entry(value: &Value, versions: &Path) -> Option<Profile> {
     Some(Profile {
         name: value["name"].as_str()?.to_owned(),
         harness: harness(value["harness"].as_str()?)?,
         prefix: PathBuf::from(value["path"].as_str()?),
         custom: value["custom"].as_bool().unwrap_or(false),
+        versions: versions.to_path_buf(),
     })
+}
+
+fn occupied(dir: &Path) -> bool {
+    fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some())
 }
 
 fn prune(dir: &Path) {

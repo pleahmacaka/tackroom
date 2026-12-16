@@ -30,23 +30,54 @@ enum Format {
     TarBz2,
 }
 
-pub(crate) fn registry_release(harness: &Harness, agent_id: &str) -> Result<Release, InstallError> {
-    let os = if OS == "macos" { "darwin" } else { OS };
-    let platform = format!("{os}-{ARCH}");
-    let no_build = || InstallError::NoBuild {
-        harness: harness.id,
-        platform: platform.clone(),
-    };
+pub(crate) enum Adapter {
+    Npm(String),
+    Binary(Release),
+}
 
+pub(crate) fn registry_release(harness: &Harness, agent_id: &str) -> Result<Release, InstallError> {
+    binary_release(harness, &registry_agent(harness, agent_id)?)
+}
+
+pub(crate) fn registry_adapter(harness: &Harness, agent_id: &str) -> Result<Adapter, InstallError> {
+    let agent = registry_agent(harness, agent_id)?;
+
+    match text(&agent["distribution"]["npx"]["package"]) {
+        Some(package) => Ok(Adapter::Npm(package)),
+        None => binary_release(harness, &agent).map(Adapter::Binary),
+    }
+}
+
+fn registry_platform() -> String {
+    let os = if OS == "macos" { "darwin" } else { OS };
+
+    format!("{os}-{ARCH}")
+}
+
+fn no_build(harness: &Harness) -> InstallError {
+    InstallError::NoBuild {
+        harness: harness.id,
+        platform: registry_platform(),
+    }
+}
+
+fn registry_agent(harness: &Harness, agent_id: &str) -> Result<Value, InstallError> {
     let source = env::var("TACKROOM_ACP_REGISTRY").unwrap_or_else(|_| REGISTRY_URL.to_owned());
-    let registry = fetch_json(&source)?;
-    let agent = registry["agents"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|agent| agent["id"] == agent_id)
-        .ok_or_else(no_build)?;
-    let build = &agent["distribution"]["binary"][&platform];
+    let mut registry = fetch_json(&source)?;
+    let agents = registry["agents"]
+        .as_array_mut()
+        .ok_or_else(|| no_build(harness))?;
+    let index = agents
+        .iter()
+        .position(|agent| agent["id"] == agent_id)
+        .ok_or_else(|| no_build(harness))?;
+
+    Ok(agents.swap_remove(index))
+}
+
+fn binary_release(harness: &Harness, agent: &Value) -> Result<Release, InstallError> {
+    let no_build = || no_build(harness);
+    let build = &agent["distribution"]["binary"][registry_platform()];
 
     Ok(Release {
         version: text(&agent["version"]).unwrap_or_default(),
